@@ -2,7 +2,7 @@
 # manual_z_velocity, use_body_rate) override these values.
 /**:
   ros__parameters:
-    ids: [7] # Crazyflies to connect to (1-9)
+    ids: [7] # Crazyflies to connect to; each needs cf<id>.uri below
 
     stabilizer_controller: 1 # 1 = PID, 2 = Mellinger, 3 = INDI, 4 = Brescianini
     stabilizer_estimator: 3  # 1 = Complementary filter, 2 = EKF, 3 = unscented Kalman filter
@@ -45,11 +45,40 @@
     diagnostics_directory: "~/.ros/crazyflie_sessions"
     diagnostics_period_ms: 20
 
-    # ---- Per-Crazyflie overrides: cf<id>.<any parameter above> ----
+    # ---- Per Crazyflie: cf<id>.uri (required) and cf<id>.<any parameter above> ----
+    # uri: radio://<Crazyradio index>/<channel>/<data rate>/<address>
     # thrust_base_override (HLC only): 0 leaves the firmware value untouched; a value
     # is written and persisted, and takeoff waits for the stored readback. CF7
     # (brushed 7x20 mm) was calibrated at 28000 and has it persisted: set it once
     # after a firmware reset, check the confirmation, then set 0 again.
     # Brushless: no override.
+    cf1:
+      uri: radio://0/10/2M/E7E7E7E701
+    cf2:
+      uri: radio://0/10/2M/E7E7E7E702
+    cf3:
+      uri: radio://0/10/2M/E7E7E7E703
+    cf4:
+      uri: radio://0/10/2M/E7E7E7E704
+    cf5:
+      uri: radio://0/20/2M/E7E7E7E705
+    cf6:
+      uri: radio://0/20/2M/E7E7E7E706
     cf7:
+      uri: radio://0/20/2M/E7E7E7E707
       thrust_base_override: 0
+    cf8:
+      uri: radio://0/50/2M/E7E7E7E708
+    cf9:
+      uri: radio://0/80/2M/E7E7E7E709
+
+    # ---- Simulation: CrazySim SITL (MuJoCo or Gazebo), one UDP port per drone ----
+    # Drone n of a sitl_* launch script listens on udp://127.0.0.1:(19850 + n).
+    cf100:
+      uri: udp://127.0.0.1:19850
+    cf101:
+      uri: udp://127.0.0.1:19851
+    cf102:
+      uri: udp://127.0.0.1:19852
+    cf103:
+      uri: udp://127.0.0.1:19853

@@ -65,6 +65,16 @@ def test_high_level_manual_mode_with_per_drone_override(start, tmp_path):
         drone.diagnostics.close()
 
 
-def test_invalid_configuration_is_rejected(start):
-    with pytest.raises(ValueError, match='manual_z_velocity requires use_high_level'):
-        start('manual_z_velocity:=true')
+def test_uri_comes_from_the_per_drone_parameter(start):
+    node = start('ids:=[3]', 'cf3.uri:=radio://1/90/2M/E7E7E7E7AA')
+    node.drones[0].cf.open_link.assert_called_once_with('radio://1/90/2M/E7E7E7E7AA')
+
+
+@pytest.mark.parametrize('param, error', [
+    ('manual_z_velocity:=true', 'manual_z_velocity requires use_high_level'),
+    ('ids:=[10]', r'cf10\.uri is not set'),
+    ('uri:=radio://0/20/2M/E7E7E7E707', 'uri is per drone'),
+])
+def test_invalid_configuration_is_rejected(start, param, error):
+    with pytest.raises(ValueError, match=error):
+        start(param)

@@ -3,7 +3,7 @@
 <package format="3">
   <name>crazyflie_server</name>
   <version>0.1.0</version>
-  <description>ROS 2 server for Crazyflie drones: direct thrust, mocap z-velocity and onboard high-level control.</description>
+  <description>ROS 2 server for Crazyflie drones: direct thrust and onboard high-level control.</description>
   <maintainer email="luiz.m.tavares@edu.ufes.br">Luiz Miguel</maintainer>
   <license>TODO</license>
 

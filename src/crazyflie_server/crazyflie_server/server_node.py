@@ -9,7 +9,6 @@ import cflib.crtp
 import rclpy
 from cflib.crazyflie import Crazyflie
 from cflib.crazyflie.log import LogConfig
-from cflib.utils import uri_helper
 from geometry_msgs.msg import Twist, Vector3Stamped
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -19,18 +18,6 @@ from std_srvs.srv import SetBool, Trigger
 
 from .diagnostics import FlightDiagnostics
 from .flight import Config, DirectFlight, HighLevelFlight
-
-URIS = {
-    1: 'radio://0/10/2M/E7E7E7E701',
-    2: 'radio://0/10/2M/E7E7E7E702',
-    3: 'radio://0/10/2M/E7E7E7E703',
-    4: 'radio://0/10/2M/E7E7E7E704',
-    5: 'radio://0/20/2M/E7E7E7E705',
-    6: 'radio://0/20/2M/E7E7E7E706',
-    7: 'radio://0/20/2M/E7E7E7E707',
-    8: 'radio://0/50/2M/E7E7E7E708',
-    9: 'radio://0/80/2M/E7E7E7E709',
-}
 
 # A firmware log published as Vector3Stamped: one variable goes in vector.z, three in
 # x/y/z, each multiplied by its scale (SI units and ROS axes).
@@ -61,8 +48,6 @@ class Drone:
         self.node = node
         self.cf_id = cf_id
         self.config = config
-        if cf_id not in URIS:
-            raise ValueError(f'Invalid Crazyflie ID {cf_id}')
         self.ns = f'/cf{cf_id}'
         self.log = node.get_logger().get_child(f'cf{cf_id}')
         self.cf = Crazyflie()
@@ -80,7 +65,7 @@ class Drone:
             self.cf.fully_connected.add_callback(self._fully_connected)
         self._create_interface()
 
-        self.cf.open_link(uri_helper.uri_from_env(default=URIS[cf_id]))
+        self.cf.open_link(config.uri)
         if not config.use_high_level:
             self.cf.commander.send_setpoint(0, 0, 0, 0)  # unlock the startup thrust protection
 
@@ -238,7 +223,8 @@ class Drone:
 
 
 def load_configs(node):
-    """Config per Crazyflie id: the global parameters, overridden by cf{id}.<name>."""
+    """Config per Crazyflie id: the global parameters, overridden by cf{id}.<name>.
+    Every id needs its own cf{id}.uri."""
     params = {name: p.value for name, p in node.get_parameters_by_prefix('').items()}
     params.pop('use_sim_time', None)
     ids = params.pop('ids', [])
@@ -247,11 +233,15 @@ def load_configs(node):
     for name in sorted(params):
         if name not in known and not re.fullmatch(r'cf\d+\..+', name):
             node.get_logger().warning(f'unknown parameter {name} ignored')
+    if 'uri' in params:
+        raise ValueError('uri is per drone: set cf<id>.uri')
     common = {k: v for k, v in params.items() if k in known}
     configs = {}
     for cf_id in ids:
         prefix = f'cf{cf_id}.'
         overrides = {k[len(prefix):]: v for k, v in params.items() if k.startswith(prefix)}
+        if not overrides.get('uri'):
+            raise ValueError(f'cf{cf_id}.uri is not set in config/server.yaml')
         configs[cf_id] = Config(**{**common, **overrides})
     return configs
 

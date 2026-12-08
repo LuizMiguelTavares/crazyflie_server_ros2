@@ -14,11 +14,16 @@ IDLE, TAKEOFF, HOLD, MANUAL, LAND = 'IDLE', 'TAKEOFF', 'HOLD', 'MANUAL', 'LAND'
 # vz = (raw - 32767) / 32767 m/s (firmware crtp_commander_rpyt.c).
 ZERO_VZ = 32767
 
+# Parameters of real deck drivers that a simulated firmware (CrazySim SITL) lacks:
+# skipped with a warning when absent from the parameter TOC, set normally otherwise.
+OPTIONAL_PARAMS = {'motion.adaptive', 'motion.disable'}  # PMW3901 Flow Deck driver
+
 
 @dataclass
 class Config:
     """Every server parameter; the defaults match config/server.yaml."""
 
+    uri: str = ''  # cflib link, set per drone as cf<id>.uri
     # Onboard controller: 1 PID, 2 Mellinger, 3 INDI, 4 Brescianini.
     stabilizer_controller: int = 1
     # Onboard estimator: 1 complementary, 2 EKF, 3 unscented Kalman filter.
@@ -214,6 +219,10 @@ class HighLevelFlight(Flight):
 
     # ---- setup -------------------------------------------------------------
 
+    def _missing_optional(self, name):
+        """True only for an OPTIONAL_PARAMS entry the connected firmware does not have."""
+        return name in OPTIONAL_PARAMS and self.cf.param.toc.get_element_by_complete_name(name) is None
+
     def configure(self):
         """Called once every firmware parameter is known (cflib fully_connected)."""
         params = {'stabilizer.controller': 1, 'stabilizer.estimator': 2,  # PID + EKF
@@ -224,6 +233,9 @@ class HighLevelFlight(Flight):
         with self.lock:
             try:
                 for name, value in params.items():
+                    if self._missing_optional(name):
+                        self.log.warning(f'{name} not in firmware, skipped (simulation?)')
+                        continue
                     self.cf.param.set_value(name, value)
                 self.cf.high_level_commander.stop()
                 self.cf.commander.send_notify_setpoint_stop()
@@ -337,9 +349,11 @@ class HighLevelFlight(Flight):
                 deck = values.get('deck', {})
                 if not any(int(deck.get(name, 0)) for name in ('bcFlow', 'bcFlow2')):
                     return False, 'Flow Deck not detected'
+                flow_disabled = (not self._missing_optional('motion.disable')
+                                 and int(values['motion']['disable']) != 0)
                 if (int(values['stabilizer']['estimator']) != 2
                         or int(values['stabilizer']['controller']) != 1
-                        or int(values['motion']['disable']) != 0):
+                        or flow_disabled):
                     return False, 'HLC requires EKF, PID and enabled optical flow'
                 self.cf.param.set_value('kalman.resetEstimation', '1')
                 self.state = TAKEOFF

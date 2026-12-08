@@ -11,8 +11,7 @@ Each drone gets its own topics and services under `/cf<id>`, in one of two modes
 In every mode, `cmd_vel` angular.x/y are roll/pitch in rad (or body rates in rad/s
 with `use_body_rate:=true`) and angular.z is the yaw rate in rad/s.
 
-Ported from the ROS 1 package `crazyflie_server` (branch `crazybop`), without its
-mocap z-velocity copilot. See
+Ported from the ROS 1 package `crazyflie_server` (branch `crazybop`). See
 [Changes from the ROS 1 version](#changes-from-the-ros-1-version).
 
 > **Not flight-tested in ROS 2 yet.** The logic is covered by offline tests, but
@@ -60,8 +59,8 @@ ros2 launch crazyflie_server xbox.launch.py id:=7
 ```
 
 `ids:=[7,8]` starts several drones; launch arguments override `config/server.yaml`
-only when given. The radio channel of each id is in `URIS` in `server_node.py`; the
-`CFLIB_URI` environment variable overrides it (for **every** drone).
+only when given. Each id needs its radio URI, `cf<id>.uri`, in `config/server.yaml`
+(cf1 to cf9 are already there); add a `cf<id>` entry there for a new drone.
 
 ### Interface (per drone, under `/cf<id>`)
 
@@ -131,10 +130,8 @@ cd ~/crazyflie_ws/src/crazyflie_server && python -m pytest test   # venv and ROS
 ## Changes from the ROS 1 version
 
 - ROS 2 Jazzy: Python launch files, executables `server` and `xbox`.
-- The mocap z-velocity copilot (`use_z_velocity`, `crazyflie_copilot.py`) and its
-  parameters were removed: vertical velocity is controlled onboard (althold) and
-  take-off/hold/land by the HLC. Sending mocap poses to the onboard estimator is
-  planned for later.
+- The radio URIs moved from the code to `config/server.yaml` (`cf<id>.uri`), and
+  `CFLIB_URI` is no longer read.
 - Per-drone parameters use `cf<id>.<name>`; `thrust_base_override` is a number
   (0 = off) instead of `{enabled, value}`. The `command_topic` parameter is gone (use
   ROS 2 remapping).
@@ -156,4 +153,5 @@ Carried over from ROS 1 on purpose, so this port behaves like the code that flew
    does depends only on the firmware.
 3. **Direct thrust mode has no server-side watchdog**: if `cmd_vel` stops, only the
    firmware's setpoint timeout acts.
-4. Multiple Crazyradios are not supported (every URI uses `radio://0`).
+4. Only one Crazyradio has been used (every URI in `server.yaml` is `radio://0`);
+   a second one (`radio://1/...`) is untested.

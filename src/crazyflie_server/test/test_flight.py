@@ -65,6 +65,22 @@ def test_disabled_thrust_base_override_never_writes_or_stores(f):
     f.cf.param.persistent_store.assert_not_called()
 
 
+def test_optional_deck_parameter_is_skipped_only_when_firmware_lacks_it(f):
+    def written():
+        return [c.args[0] for c in f.cf.param.set_value.call_args_list]
+
+    f.ready = False
+    f.configure()  # real Crazyflie: the Mock TOC finds every parameter
+    assert f.ready and 'motion.adaptive' in written()
+
+    f.ready = False
+    f.cf.param.set_value.reset_mock()
+    f.cf.param.toc.get_element_by_complete_name.return_value = None  # SITL: no Flow Deck driver
+    f.configure()
+    assert f.ready and 'motion.adaptive' not in written()
+    assert 'stabilizer.estimator' in written()
+
+
 def test_thrust_base_is_stored_only_after_matching_value_and_verified(clock):
     f = HighLevelFlight(Mock(), Config(use_high_level=True, thrust_base_override=28000), Mock(), clock)
     f.configure()
@@ -144,6 +160,17 @@ def test_takeoff_requires_flow_deck_and_idle(f):
     f.cf.param.values.update(deck={}, motion={'disable': 0},
                              stabilizer={'estimator': 2, 'controller': 1})
     assert f.takeoff() == (False, 'Flow Deck not detected')
+
+
+def test_takeoff_checks_motion_disable_only_when_firmware_has_it(f):
+    f.state = IDLE
+    f.cf.param.values.update(deck={'bcFlow2': 1}, motion={'disable': 1},
+                             stabilizer={'estimator': 2, 'controller': 1})
+    assert f.takeoff() == (False, 'HLC requires EKF, PID and enabled optical flow')
+
+    del f.cf.param.values['motion']  # SITL: no Flow Deck driver parameters
+    f.cf.param.toc.get_element_by_complete_name.return_value = None
+    assert f.takeoff()[0] and f.state == TAKEOFF
 
 
 def test_old_takeoff_step_cannot_overwrite_land(f, clock):
