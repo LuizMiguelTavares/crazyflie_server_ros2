@@ -19,7 +19,15 @@ Ported from the ROS 1 package `crazyflie_server` (branch `crazybop`). See
 
 ## Setup (Ubuntu 24.04, ROS 2 Jazzy)
 
-cflib is installed with pip in a virtual environment that also sees the ROS packages:
+This repository is one package of a colcon workspace: clone it into `src/`.
+
+```bash
+mkdir -p ~/crazyflie_ws/src
+git clone git@github.com:LuizMiguelTavares/crazyflie_server_ros2.git ~/crazyflie_ws/src/crazyflie_server
+```
+
+cflib is installed with pip in a virtual environment, at the workspace root, that also
+sees the ROS packages:
 
 ```bash
 cd ~/crazyflie_ws
@@ -98,7 +106,7 @@ A toggles, B lands, X kills (X > B > A when pressed together).
 
 ## Configuration
 
-`src/crazyflie_server/config/server.yaml` documents every parameter. Any of them can
+`config/server.yaml` documents every parameter. Any of them can
 be set for one drone only with a `cf<id>` block:
 
 ```yaml
@@ -107,12 +115,12 @@ cf7:
 ```
 
 Unknown parameter names are reported at startup. Diagnostics for HLC flights are
-described in [docs/diagnostics.md](src/crazyflie_server/docs/diagnostics.md).
+described in [docs/diagnostics.md](docs/diagnostics.md).
 
 ## Code
 
 ```
-src/crazyflie_server/crazyflie_server/
+crazyflie_server/
   flight.py       Config, DirectFlight (thrust) and HighLevelFlight (HLC state machine)  — no ROS
   diagnostics.py  session capture                                                       — no ROS
   server_node.py  ROS 2 node: cflib link, topics, services, telemetry
