@@ -455,3 +455,76 @@ def test_direct_configure_selects_angle_or_rate_mode(clock):
         flight.configure()
         flight.cf.param.set_value.assert_any_call('flightmode.althold', 0)
         flight.cf.param.set_value.assert_any_call('flightmode.stabModeRoll', mode)
+
+
+# ---- thrust mode: safety land through the onboard HLC --------------------------
+
+@pytest.fixture
+def safe(clock):
+    """Thrust-mode flight with safety_land, armed and streaming commands."""
+    flight = DirectFlight(Mock(), Config(use_body_rate=True, safety_land=True), Mock(), clock)
+    assert flight.set_armed(True, 'test')[0]
+    return flight
+
+
+def test_safety_land_requires_thrust_mode():
+    with pytest.raises(ValueError):
+        Config(use_high_level=True, safety_land=True)
+
+
+def test_safety_land_forces_pid_and_ekf(clock):
+    flight = DirectFlight(Mock(), Config(safety_land=True, stabilizer_estimator=3), Mock(), clock)
+    flight.configure()
+    flight.cf.param.set_value.assert_any_call('stabilizer.estimator', 2)
+    flight.cf.param.set_value.assert_any_call('stabilizer.controller', 1)
+
+
+def test_safety_land_resets_ekf_on_arm(safe):
+    safe.cf.param.set_value.assert_called_with('kalman.resetEstimation', '1')
+
+
+def test_safety_land_hovers_lands_and_disarms(safe, clock):
+    hlc = safe.cf.high_level_commander
+    assert safe.land() == (True, 'HLC hover, then land')
+    safe.cf.commander.send_notify_setpoint_stop.assert_called_once()
+    hlc.go_to.assert_called_once_with(0, 0, 0, 0, safe.config.hl_hold_duration,
+                                      relative=True, linear=False)
+    # cmd_vel no longer reaches the firmware
+    safe.cf.commander.send_setpoint.reset_mock()
+    safe.command(0.1, 0.1, 0.0, 30000)
+    safe.cf.commander.send_setpoint.assert_not_called()
+
+    at(clock, safe, safe.config.hl_hold_duration - 0.01)
+    hlc.land.assert_not_called()
+    at(clock, safe, safe.config.hl_hold_duration)
+    hlc.land.assert_called_once_with(safe.config.hl_land_height, safe.config.hl_land_duration,
+                                     yaw=None)
+    at(clock, safe, safe.config.hl_hold_duration + safe.config.hl_land_duration + 1.0)
+    hlc.stop.assert_called_once()
+    safe.cf.platform.send_arming_request.assert_called_with(False)
+    assert not safe.armed and not safe.landing
+
+
+def test_safety_land_refused_when_disabled_disarmed_or_killed(clock, safe):
+    plain = DirectFlight(Mock(), Config(), Mock(), clock)
+    assert not plain.land()[0]
+    disarmed = DirectFlight(Mock(), Config(safety_land=True), Mock(), clock)
+    assert not disarmed.land()[0]
+    safe.emergency_stop = Mock()
+    safe.kill('test')
+    assert not safe.land()[0]
+
+
+def test_kill_during_safety_land_stops_the_hlc(safe, clock):
+    safe.emergency_stop = Mock()
+    safe.land()
+    safe.kill('test')
+    safe.cf.high_level_commander.stop.assert_called_once()
+    assert not safe.landing
+    at(clock, safe, 100.0)  # the scheduled landing never runs
+    safe.cf.high_level_commander.land.assert_not_called()
+
+
+def test_no_arming_while_landing(safe):
+    safe.land()
+    assert safe.set_armed(True, 'test') == (False, 'cannot arm while landing')

@@ -86,6 +86,9 @@ class Drone:
             self._on_cmd_vel(flight.command)
             node.create_service(SetBool, f'{self.ns}/arm', self._arm)
             self.log.info(f'thrust mode: call {self.ns}/arm, then publish {self.ns}/cmd_vel')
+            if config.safety_land:
+                self._trigger('land', flight.land)
+                self.log.info(f'safety_land: {self.ns}/land hovers and lands with the onboard HLC')
 
         self.streams = [RANGE] + [s for flag, s in TELEMETRY.items() if getattr(config, flag)]
         self.vector_publishers = {s.topic: self._publisher(Vector3Stamped, s.topic) for s in self.streams}

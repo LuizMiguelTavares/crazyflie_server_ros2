@@ -76,6 +76,7 @@ only when given. Each id needs its radio URI, `cf<id>.uri`, in `config/server.ya
 |---|---|---|
 | `cmd_vel` | `geometry_msgs/Twist` | all (HLC: only with `manual_z_velocity`) |
 | `arm` | `std_srvs/SetBool` | direct thrust |
+| `land` (thrust mode) | `std_srvs/Trigger` | direct thrust with `safety_land` |
 | `takeoff`, `land` | `std_srvs/Trigger` | HLC |
 | `manual`, `toggle_manual` | `std_srvs/Trigger` | HLC with `manual_z_velocity` |
 | `kill`, `reset_kill` | `std_srvs/Trigger` | all |
@@ -103,6 +104,14 @@ IDLE -> TAKEOFF -> HOLD <-> MANUAL -> LAND -> IDLE        kill: from any state
 
 The Xbox node publishes `cmd_vel` only while the server has confirmed MANUAL;
 A toggles, B lands, X kills (X > B > A when pressed together).
+
+### Safety land in thrust mode
+
+With `safety_land: true`, the thrust mode also offers `/cf<id>/land`: the server stops
+forwarding `cmd_vel` and hands over to the onboard HLC, which brakes and hovers for
+`hl_hold_duration` where the onboard EKF says the drone is, then lands (`hl_land_*`) and
+disarms. Meant for a client that loses its own state (e.g. motion capture lost). It forces
+PID + EKF, resets the EKF at every arm (on the ground) and needs the Flow Deck.
 
 ## Configuration
 

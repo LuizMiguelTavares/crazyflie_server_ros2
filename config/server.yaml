@@ -12,6 +12,12 @@
     # or vertical velocity in m/s in HLC MANUAL (manual_z_velocity).
     use_body_rate: false
 
+    # Thrust mode only: /cf<id>/land hands over to the onboard HLC, which brakes and
+    # hovers for hl_hold_duration where the onboard EKF says the drone is, then lands
+    # (hl_land_*) and disarms; cmd_vel is ignored from then on. Forces PID (1) + EKF (2)
+    # and needs the Flow Deck; the EKF is reset at every arm, on the ground.
+    safety_land: false
+
     # Optional telemetry topics.
     pos_LOG: false
     vel_LOG: false

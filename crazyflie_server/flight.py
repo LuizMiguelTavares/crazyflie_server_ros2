@@ -32,6 +32,9 @@ class Config:
     use_high_level: bool = False  # take-off/hold/land by the onboard HLC (Flow Deck)
     manual_z_velocity: bool = False  # HLC only: MANUAL mode with onboard vz control
     thrust_base_override: int = 0  # HLC only: >0 writes and persists posCtlPid.thrustBase
+    # Thrust mode only: a land service that hands over to the onboard HLC (hover, then land
+    # where the onboard estimate says it is). Forces PID + EKF; needs the Flow Deck.
+    safety_land: bool = False
 
     # Optional telemetry topics.
     pos_LOG: bool = False
@@ -59,6 +62,8 @@ class Config:
     def __post_init__(self):
         if self.manual_z_velocity and not self.use_high_level:
             raise ValueError('manual_z_velocity requires use_high_level')
+        if self.safety_land and self.use_high_level:
+            raise ValueError('safety_land is for thrust mode; the HLC mode already has land')
         value = self.thrust_base_override
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
             raise ValueError('thrust_base_override must be 0 (disabled) or a uint16')
@@ -137,14 +142,29 @@ class Flight:
 
 class DirectFlight(Flight):
     """Streams cmd_vel to the firmware: roll and pitch (angles or rates), yaw rate and
-    raw thrust in linear.z. Commands are ignored until the drone is armed."""
+    raw thrust in linear.z. Commands are ignored until the drone is armed.
+
+    With safety_land, `land` hands over to the onboard HLC: a relative go_to of zero brakes
+    and hovers where the onboard EKF (Flow Deck) thinks the drone is, then it lands and
+    disarms; cmd_vel is ignored from the handover on. The EKF is reset at every arm, on
+    the ground, so its frame starts there."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.landing = False
+        self.generation = 0  # invalidates scheduled steps
+        self._pending = None  # (due time, action)
 
     def configure(self):
         stab_mode = 0 if self.config.use_body_rate else 1  # 0 rate, 1 angle
+        controller, estimator = self.config.stabilizer_controller, self.config.stabilizer_estimator
+        if self.config.safety_land and (controller, estimator) != (1, 2):
+            self.log.warning('safety_land: using PID (1) and EKF (2), as the HLC landing needs')
+            controller, estimator = 1, 2
         params = {
             'flightmode.althold': 0,  # undo a previous HLC manual session
-            'stabilizer.controller': self.config.stabilizer_controller,
-            'stabilizer.estimator': self.config.stabilizer_estimator,
+            'stabilizer.controller': controller,
+            'stabilizer.estimator': estimator,
             'flightmode.stabModeRoll': stab_mode,
             'flightmode.stabModePitch': stab_mode,
             'flightmode.stabModeYaw': 0,
@@ -156,7 +176,20 @@ class DirectFlight(Flight):
             self.log.warning(f'param set failed: {exc}')
         self.log.info('waiting for arm before accepting commands')
 
+    def set_armed(self, armed, reason):
+        with self.lock:
+            if armed and self.landing:
+                return False, 'cannot arm while landing'
+            if armed and self.config.safety_land:
+                try:  # restart the onboard estimate here, on the ground (the firmware clears it)
+                    self.cf.param.set_value('kalman.resetEstimation', '1')
+                except Exception as exc:
+                    return False, f'EKF reset failed: {exc}'
+            return super().set_armed(armed, reason)
+
     def command(self, roll, pitch, yaw_rate, thrust):
+        if self.landing:
+            return  # the HLC has authority until the landing ends
         if self.killed:
             self.log.warning('ignoring command: kill is active', throttle_duration_sec=1.0)
             self.emergency_stop(repeats=1)
@@ -171,6 +204,8 @@ class DirectFlight(Flight):
                 int(clamp(thrust, 0, 60000)))
 
     def reset_kill(self):
+        self._cancel()
+        self.landing = False
         self.killed = False
         self.armed = False
         try:
@@ -179,6 +214,71 @@ class DirectFlight(Flight):
             return False, f'reset_kill failed: {exc}'
         self.log.warning('kill reset; arm before sending commands')
         return True, 'kill reset'
+
+    # ---- safety land through the onboard HLC (safety_land) ----------------------
+
+    def _schedule(self, delay, action):
+        self._cancel()
+        self._pending = (self.clock() + delay, action)
+
+    def _cancel(self):
+        self.generation += 1
+        self._pending = None
+
+    def tick(self):
+        with self.lock:
+            if self.killed or not self._pending or self.clock() < self._pending[0]:
+                return
+            action = self._pending[1]
+            self._pending = None
+            try:
+                action()
+            except Exception as exc:
+                self.log.error(f'safety land failed: {exc}')
+
+    def land(self):
+        """Hover where the onboard estimate says the drone is, then land and disarm."""
+        with self.lock:
+            if not self.config.safety_land:
+                return False, 'land in thrust mode requires safety_land'
+            if self.killed or not self.armed:
+                return False, 'land requires an armed drone and no kill'
+            if self.landing:
+                return True, 'already landing'
+            self.landing = True  # blocks cmd_vel before releasing authority
+            try:
+                # Same handover as the HLC HOLD: the HLC starts from the estimated position,
+                # velocity and yaw, and a relative go_to of zero brakes to a stop there
+                self.cf.commander.send_notify_setpoint_stop()
+                self.cf.high_level_commander.go_to(
+                    0, 0, 0, 0, self.config.hl_hold_duration, relative=True, linear=False)
+                self._schedule(self.config.hl_hold_duration, self._start_land)
+            except Exception as exc:
+                return False, f'safety land handover failed: {exc}'
+            self.log.warning(f'SAFETY LAND: onboard HLC hovers {self.config.hl_hold_duration:.1f} s, '
+                             'then lands')
+            return True, 'HLC hover, then land'
+
+    def _start_land(self):
+        self.cf.high_level_commander.land(
+            self.config.hl_land_height, self.config.hl_land_duration, yaw=None)
+        self._schedule(self.config.hl_land_duration + 1.0, self._finish_land)
+        self.log.warning('SAFETY LAND: landing')
+
+    def _finish_land(self):
+        self.cf.high_level_commander.stop()
+        self.cf.platform.send_arming_request(False)
+        self.armed = False
+        self.landing = False
+        self.log.warning('SAFETY LAND: landed, disarm sent')
+
+    def kill(self, reason='kill'):
+        with self.lock:
+            self._cancel()
+            if self.landing:
+                _quietly(self.cf.high_level_commander.stop)
+            self.landing = False
+            super().kill(reason)
 
 
 class HighLevelFlight(Flight):
