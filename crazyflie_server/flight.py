@@ -54,6 +54,11 @@ class Config:
     manual_cmd_timeout: float = 0.5
     failsafe_land_timeout: float = 10.0
 
+    # Clock sync and IMU at the real sample time (crazyflie_estimation; needs the timesync
+    # app on the drone): publishes imu, cmd_sent and clock_sync.
+    time_sync: bool = False
+    time_sync_imu_filtered: bool = False  # IMU after the onboard low-pass filters
+
     # Session capture (HLC only).
     diagnostics_enabled: bool = True
     diagnostics_directory: str = '~/.ros/crazyflie_sessions'

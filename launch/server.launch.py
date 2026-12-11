@@ -1,6 +1,7 @@
 """Crazyflie server. Arguments override config/server.yaml only when given, e.g.
 
     ros2 launch crazyflie_server server.launch.py ids:=[7] use_high_level:=true manual_z_velocity:=true
+    ros2 launch crazyflie_server server.launch.py ids:=[9] time_sync:=true
 """
 from pathlib import Path
 
@@ -11,7 +12,8 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-OVERRIDES = ('ids', 'use_high_level', 'manual_z_velocity', 'use_body_rate')
+OVERRIDES = ('ids', 'use_high_level', 'manual_z_velocity', 'use_body_rate',
+             'time_sync', 'time_sync_imu_filtered')
 
 
 def server(context):

@@ -46,6 +46,14 @@
     manual_cmd_timeout: 0.5
     failsafe_land_timeout: 10.0
 
+    # ---- Clock sync + IMU at the real sample time (package crazyflie_timesync) ----
+    # Needs the timesync app flashed on the drone (crazyflie_estimation/firmware_app).
+    # Pings the drone at 50 Hz, tracks its clock and publishes:
+    #   imu (sensor_msgs/Imu, 500 Hz, stamped at the sample time), cmd_sent (every
+    #   setpoint handed to the radio, stamped then) and clock_sync (sync state, 2 Hz).
+    time_sync: false
+    time_sync_imu_filtered: false # true: IMU after the onboard low-pass filters (delayed)
+
     # Session capture for HLC flights (see docs/diagnostics.md).
     diagnostics_enabled: true
     diagnostics_directory: "~/.ros/crazyflie_sessions"

@@ -56,6 +56,8 @@ class Drone:
         self.diagnostics = self._start_diagnostics()
         self.configure_at = None
         self.started_logs = set()
+        # Created before the link opens, so that every setpoint is recorded in cmd_sent.
+        self.time_sync = self._create_time_sync()
 
         self.cf.connected.add_callback(self._connected)
         self.cf.disconnected.add_callback(self._disconnected)
@@ -133,10 +135,13 @@ class Drone:
     def _fully_connected(self, uri):
         self.flight.configure()
         self._start_logs()
+        self._start_time_sync()
 
     def _disconnected(self, uri):
         if self.config.use_high_level:
             self.flight.on_disconnected()
+        if self.time_sync:
+            self.time_sync.reset()  # the drone may come back after a reboot, with a new clock
         self._event('link', status='disconnected')
         self.log.info('disconnected')
 
@@ -150,6 +155,25 @@ class Drone:
             self.configure_at = None
             self.flight.configure()
             self._start_logs()
+            self._start_time_sync()
+        if self.time_sync:
+            self.time_sync.tick()
+
+    # ---- clock sync (optional, package crazyflie_timesync) --------------------------
+
+    def _create_time_sync(self):
+        if not self.config.time_sync:
+            return None
+        try:
+            from crazyflie_timesync.ros_bridge import TimeSyncRosBridge
+        except ImportError as exc:
+            raise SystemExit(f'time_sync needs the crazyflie_timesync package '
+                             f'(crazyflie_estimation): {exc}')
+        return TimeSyncRosBridge(self.node, self.ns, self.cf, frame_id=f'cf{self.cf_id}')
+
+    def _start_time_sync(self):
+        if self.time_sync:
+            self.time_sync.start(self.config.time_sync_imu_filtered)
 
     # ---- telemetry ----------------------------------------------------------------
 
@@ -161,6 +185,13 @@ class Drone:
         for s in self.streams:
             self._log(s.topic, s.period_ms, [(v, s.kind) for v in s.variables],
                       lambda data, s=s: self._publish_vector(s, data))
+        if self.config.motors_LOG:
+            # 4 x uint16 + 4 x int32 = 24 bytes: one log packet (26 bytes max)
+            outputs = [(f'motor.m{index}', 'uint16_t') for index in range(1, 5)]
+            requests = [(f'motor.m{index}req', 'int32_t') for index in range(1, 5)]
+            self._log('Motors', 10, outputs + requests, self._publish_motors)
+            speeds = [(f'motor.m{index}_rpm', 'uint16_t') for index in range(1, 5)]
+            self._log('MotorRpm', 20, speeds, self._publish_motor_rpm)
 
     def _log(self, name, period_ms, variables, callback):
         config = LogConfig(name, period_ms)
