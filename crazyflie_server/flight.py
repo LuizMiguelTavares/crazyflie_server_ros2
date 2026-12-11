@@ -44,6 +44,11 @@ class Config:
     acc_LOG: bool = False
     gyro_raw_LOG: bool = False
     gyro_LOG: bool = False
+    # Motors: /cf{id}/motors (sensor_msgs/JointState, every 10 ms): position = motor.m1..m4, the
+    # value each motor gets (after the onboard clipping); effort = motor.m1req..m4req, the value the
+    # power distribution asked for (before clipping: outside the motor range means it saturated).
+    # /cf{id}/motorRpm (every 20 ms): velocity = motor.m1_rpm..m4_rpm, the measured speed.
+    motors_LOG: bool = False
 
     # High-level commander.
     hl_takeoff_height: float = 0.5

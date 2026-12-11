@@ -26,6 +26,7 @@
     acc_LOG: false
     gyro_raw_LOG: false
     gyro_LOG: false
+    motors_LOG: false # /cf<id>/motors (motor output and request, 10 ms) and /cf<id>/motorRpm (20 ms)
 
     # ---- High-level commander (use_high_level:=true): Flow Deck ----
     # Forces PID (1) + EKF (2). Heights are absolute in the onboard estimator frame:

@@ -10,6 +10,7 @@ import rclpy
 from cflib.crazyflie import Crazyflie
 from cflib.crazyflie.log import LogConfig
 from geometry_msgs.msg import Twist, Vector3Stamped
+from sensor_msgs.msg import JointState
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -98,6 +99,9 @@ class Drone:
         self.pub_can_fly = self._publisher(Bool, 'crazyflieCanFly')
         self.pub_battery_voltage = self._publisher(Float32, 'crazyflieBatteryVoltage')
         self.pub_battery_level = self._publisher(Float32, 'crazyflieBatteryLevel')
+        if config.motors_LOG:
+            self.pub_motors = self._publisher(JointState, 'motors')
+            self.pub_motor_rpm = self._publisher(JointState, 'motorRpm')
 
     def _publisher(self, kind, topic):
         return self.node.create_publisher(kind, f'{self.ns}/{topic}', 10)
@@ -220,6 +224,21 @@ class Drone:
         self.pub_battery_voltage.publish(Float32(data=float(data['pm.vbat'])))
         self.pub_battery_level.publish(Float32(data=float(data['pm.batteryLevel'])))
 
+    def _publish_motors(self, data):
+        msg = JointState()
+        msg.header.stamp = self.node.get_clock().now().to_msg()
+        msg.name = ['m1', 'm2', 'm3', 'm4']
+        msg.position = [float(data[f'motor.m{index}']) for index in range(1, 5)]
+        msg.effort = [float(data[f'motor.m{index}req']) for index in range(1, 5)]
+        self.pub_motors.publish(msg)
+
+    def _publish_motor_rpm(self, data):
+        msg = JointState()
+        msg.header.stamp = self.node.get_clock().now().to_msg()
+        msg.name = ['m1', 'm2', 'm3', 'm4']
+        msg.velocity = [float(data[f'motor.m{index}_rpm']) for index in range(1, 5)]
+        self.pub_motor_rpm.publish(msg)
+
     def _publish_vector(self, stream, data):
         values = [float(data[v] * k) for v, k in zip(stream.variables, stream.scales)]
         msg = Vector3Stamped()
@@ -251,6 +270,8 @@ class Drone:
             self.diagnostics.emit(kind, **data)
 
     def close(self):
+        if self.time_sync:
+            self.time_sync.stop()
         self.flight.close()
         if self.diagnostics:
             self.diagnostics.close()
